@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Gooseyard — Gno.land Smart-Contract Indexer</title>
+  <style>
+    :root { --bg:#0d1117; --card:#161b22; --border:#30363d; --text:#e6edf3; --muted:#8b949e; --accent:#58a6ff; --good:#3fb950; --warn:#d29922; --bad:#f85149; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:ui-sans-serif,system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--text); }
+    header { padding:14px 22px; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; background:var(--card); }
+    h1 { font-size:18px; margin:0; }
+    .stats { display:flex; gap:14px; font-size:13px; color:var(--muted); flex-wrap:wrap; }
+    .stats b { color:var(--text); }
+    nav { display:flex; gap:8px; padding:12px 22px; border-bottom:1px solid var(--border); background:#0f141b; flex-wrap:wrap; }
+    nav button { background:transparent; border:1px solid var(--border); color:var(--text); padding:7px 14px; border-radius:6px; cursor:pointer; font-size:13px; }
+    nav button.active { background:var(--accent); color:#0d1117; border-color:var(--accent); font-weight:600; }
+    main { padding:18px 22px; max-width:1280px; margin:0 auto; }
+    .row { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:14px; }
+    input, select, textarea { background:var(--card); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:8px 10px; font-size:13px; }
+    input, select { height:36px; }
+    textarea { width:100%; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; min-height:200px; }
+    button.primary { background:var(--accent); color:#0d1117; border:none; border-radius:6px; padding:8px 14px; font-weight:600; cursor:pointer; }
+    .grid { display:grid; gap:12px; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:14px; }
+    .title { font-weight:600; color:var(--accent); cursor:pointer; word-break:break-all; }
+    .meta { font-size:12px; color:var(--muted); margin:6px 0; display:flex; gap:10px; flex-wrap:wrap; }
+    .badge { padding:2px 7px; border-radius:999px; font-size:11px; border:1px solid var(--border); background:#0d1117; }
+    .tier-S { color:var(--good); border-color:var(--good); }
+    .tier-A { color:var(--accent); border-color:var(--accent); }
+    .tier-B { color:var(--warn); border-color:var(--warn); }
+    .tier-C, .tier-D { color:var(--bad); border-color:var(--bad); }
+    pre { background:#0d1117; border:1px solid var(--border); border-radius:6px; padding:12px; overflow:auto; font-size:12px; line-height:1.45; white-space:pre-wrap; }
+    table { width:100%; border-collapse:collapse; font-size:13px; }
+    th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--border); }
+    th { color:var(--muted); font-weight:600; }
+    .hidden { display:none; }
+  </style>
+</head>
+<body>
+<header>
+  <h1>Gooseyard — Gno.land Contract Indexer &amp; MCP</h1>
+  <div class="stats" id="topStats">Loading stats...</div>
+</header>
+<nav>
+  <button class="active" onclick="showTab('search', this)">Search Packages &amp; Functions</button>
+  <button onclick="showTab('blueprint', this)">Contract Blueprint</button>
+  <button onclick="showTab('deployers', this)">Deployer Leaderboard</button>
+  <button onclick="showTab('ops', this)">30m Scanner &amp; Code Verifier</button>
+</nav>
+<main>
+  <section id="tab-search">
+    <div class="row">
+      <select id="searchKind" onchange="runSearch()">
+        <option value="pkgs">Packages &amp; Realms</option>
+        <option value="funcs">Functions &amp; Methods</option>
+      </select>
+      <input id="q" style="flex:1;min-width:240px" placeholder="Hybrid semantic + keyword search (e.g. vesting cliff, OriginSend, grc20)..." onkeydown="if(event.key==='Enter')runSearch()" />
+      <input id="filterDomain" placeholder="domain (e.g. token_fungible)" style="width:180px" />
+      <input id="filterRole" placeholder="role/sec (e.g. coin_transfer)" style="width:180px" />
+      <button class="primary" onclick="runSearch()">Search</button>
+    </div>
+    <div class="grid" id="searchResults"></div>
+  </section>
+
+  <section id="tab-blueprint" class="hidden">
+    <div class="row">
+      <input id="pkgInput" style="flex:1" placeholder="Package path (e.g. gno.land/r/gnoland/wugnot)" value="gno.land/r/gnoland/wugnot" onkeydown="if(event.key==='Enter')loadBlueprint()" />
+      <button class="primary" onclick="loadBlueprint()">Load Blueprint</button>
+      <button class="primary" onclick="runAuditPkg()" style="background:#9e6a03;color:#fff">Security Audit</button>
+      <button class="primary" onclick="runTestgenPkg()" style="background:#1f6feb;color:#fff">Generate Tests</button>
+    </div>
+    <pre id="blueprintOut">Select a package or enter a path above.</pre>
+  </section>
+
+  <section id="tab-deployers" class="hidden">
+    <div class="row">
+      <select id="tierFilter" onchange="loadDeployers()">
+        <option value="">All Tiers</option>
+        <option value="S">Tier S</option>
+        <option value="A">Tier A</option>
+        <option value="B">Tier B</option>
+        <option value="C">Tier C</option>
+        <option value="D">Tier D</option>
+      </select>
+      <button class="primary" onclick="loadDeployers()">Refresh</button>
+    </div>
+    <div class="card" style="overflow:auto">
+      <table>
+        <thead><tr><th>Rank</th><th>Tier</th><th>Score</th><th>Deployer</th><th>Pkgs</th><th>Deps</th><th>Calls</th><th>Namespaces</th></tr></thead>
+        <tbody id="deployerRows"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="tab-ops" class="hidden">
+    <div class="card" style="margin-bottom:14px">
+      <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px">
+        <strong>Autonomous 30-Minute Blockchain Scanner</strong>
+        <div>
+          <button class="primary" onclick="triggerCrawl()">Scan Now</button>
+          <button class="primary" onclick="recomputeScores()" style="background:#30363d;color:#e6edf3">Recompute Scores</button>
+        </div>
+      </div>
+      <pre id="schedOut">Loading...</pre>
+    </div>
+    <div class="card">
+      <strong>Verify Draft Gno Code (AST + Index Symbols + Security Footguns + gno test)</strong>
+      <div class="row" style="margin-top:10px">
+        <input id="verifyPkg" style="flex:1" value="gno.land/r/demo/draft" />
+        <label style="display:flex;align-items:center;gap:6px;font-size:13px"><input type="checkbox" id="verifyGnoTest" checked style="height:auto"/> Run <code>gno test</code></label>
+        <button class="primary" onclick="verifyCode()">Verify Code</button>
+        <button class="primary" onclick="auditDraft()" style="background:#9e6a03;color:#fff">Audit Draft</button>
+        <button class="primary" onclick="testgenDraft()" style="background:#1f6feb;color:#fff">Generate Tests</button>
+      </div>
+      <textarea id="verifySrc">package draft
+
+import "gno.land/p/nt/ufmt/v0"
+
+func Greet(name string) string {
+	return ufmt.Sprintf("hello %s", name)
+}
+</textarea>
+      <pre id="verifyOut" style="margin-top:10px">Click Verify Code to check syntax, imports, exported symbols, and security rules.</pre>
+    </div>
+  </section>
+</main>
+<script>
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function showTab(name, btn) {
+  document.querySelectorAll('main section').forEach(s => s.classList.add('hidden'));
+  document.getElementById('tab-' + name).classList.remove('hidden');
+  document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  if (name === 'deployers') loadDeployers();
+  if (name === 'ops') loadScheduler();
+}
+async function loadStats() {
+  const s = await (await fetch('/api/v1/stats')).json();
+  document.getElementById('topStats').innerHTML =
+    `<span><b>${s.total_packages}</b> pkgs</span><span><b>${s.total_functions}</b> funcs</span><span><b>${s.total_deployers}</b> deployers</span><span><b>${s.total_msg_calls}</b> calls</span><span><b>${s.total_findings}</b> findings</span>`;
+}
+async function runSearch() {
+  const kind = document.getElementById('searchKind').value;
+  const q = document.getElementById('q').value;
+  const dom = document.getElementById('filterDomain').value;
+  const extra = document.getElementById('filterRole').value;
+  const el = document.getElementById('searchResults');
+  if (kind === 'pkgs') {
+    const u = new URL('/api/v1/packages', location.origin);
+    if (q) u.searchParams.set('query', q);
+    if (dom) u.searchParams.set('domain', dom);
+    if (extra) u.searchParams.set('security_model', extra);
+    u.searchParams.set('limit', '30');
+    const data = await (await fetch(u)).json();
+    el.innerHTML = (data.packages || []).map(p => `
+      <div class="card">
+        <div class="title" onclick="openPkg('${esc(p.pkg_path)}')">${esc(p.pkg_path)}</div>
+        <div class="meta">
+          <span class="badge tier-${esc(p.deployer_tier)}">Tier ${esc(p.deployer_tier || '?')} · ${Number(p.package_score||0).toFixed(1)}</span>
+          <span class="badge">${esc(p.domain)}${p.sub_domain ? '/' + esc(p.sub_domain) : ''}</span>
+          <span class="badge">${esc(p.security_model)}</span>
+          <span class="badge">${esc(p.era)}</span>
+          ${p.msg_call_count ? `<span class="badge">${p.msg_call_count} calls</span>` : ''}
+        </div>
+        <div style="font-size:13px;color:var(--muted)">${esc(p.summary)}</div>
+      </div>`).join('') || '<div class="card">No matches.</div>';
+  } else {
+    const u = new URL('/api/v1/functions', location.origin);
+    if (q) u.searchParams.set('query', q);
+    if (dom) u.searchParams.set('domain', dom);
+    if (extra) u.searchParams.set('role', extra);
+    u.searchParams.set('limit', '30');
+    const data = await (await fetch(u)).json();
+    el.innerHTML = (data.functions || []).map(f => `
+      <div class="card">
+        <div class="title" onclick="openPkg('${esc(f.pkg_path)}')">${esc(f.id)}</div>
+        <div class="meta">
+          <span class="badge">${esc(f.primary_role)} (${Number(f.role_confidence||0).toFixed(2)})</span>
+          <span class="badge">${esc(f.calling_convention)}</span>
+          ${(f.signals?.capabilities||[]).map(c => `<span class="badge">${esc(c)}</span>`).join('')}
+        </div>
+        <pre>${esc(f.signature)}</pre>
+      </div>`).join('') || '<div class="card">No matches.</div>';
+  }
+}
+function openPkg(path) {
+  document.getElementById('pkgInput').value = path;
+  showTab('blueprint', document.querySelectorAll('nav button')[1]);
+  loadBlueprint();
+}
+async function loadBlueprint() {
+  const pkg = document.getElementById('pkgInput').value.trim();
+  if (!pkg) return;
+  const r = await fetch('/api/v1/packages/context?format=md&pkg=' + encodeURIComponent(pkg));
+  document.getElementById('blueprintOut').textContent = await r.text();
+}
+async function runAuditPkg() {
+  const pkg = document.getElementById('pkgInput').value.trim();
+  if (!pkg) return;
+  const r = await fetch('/api/v1/audit?format=md&pkg=' + encodeURIComponent(pkg));
+  document.getElementById('blueprintOut').textContent = await r.text();
+}
+async function runTestgenPkg() {
+  const pkg = document.getElementById('pkgInput').value.trim();
+  if (!pkg) return;
+  const r = await fetch('/api/v1/testgen?format=md&pkg=' + encodeURIComponent(pkg));
+  document.getElementById('blueprintOut').textContent = await r.text();
+}
+async function loadDeployers() {
+  const tier = document.getElementById('tierFilter').value;
+  const u = new URL('/api/v1/deployers', location.origin);
+  if (tier) u.searchParams.set('tier', tier);
+  u.searchParams.set('limit', '50');
+  const data = await (await fetch(u)).json();
+  document.getElementById('deployerRows').innerHTML = (data.deployers || []).map(d => `
+    <tr>
+      <td>#${d.priority_rank}</td>
+      <td><span class="badge tier-${esc(d.tier)}">${esc(d.tier)}</span></td>
+      <td>${Number(d.reputation_score).toFixed(2)}</td>
+      <td style="font-family:monospace">${esc(d.deployer)}</td>
+      <td>${d.package_count}</td>
+      <td>${d.total_dependents}</td>
+      <td>${d.total_msg_calls || 0}</td>
+      <td>${esc((d.namespaces||[]).join(', '))}</td>
+    </tr>`).join('');
+}
+async function loadScheduler() {
+  const data = await (await fetch('/api/v1/scheduler')).json();
+  document.getElementById('schedOut').textContent = JSON.stringify(data, null, 2);
+}
+async function triggerCrawl() {
+  const r = await fetch('/api/v1/crawl', {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'});
+  document.getElementById('schedOut').textContent = JSON.stringify(await r.json(), null, 2);
+  setTimeout(loadScheduler, 1000);
+}
+async function recomputeScores() {
+  const r = await fetch('/api/v1/score', {method:'POST'});
+  document.getElementById('schedOut').textContent = JSON.stringify(await r.json(), null, 2);
+  loadStats();
+}
+async function verifyCode() {
+  const res = await fetch('/api/v1/verify', {
+    method: 'POST',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({
+      pkg_path: document.getElementById('verifyPkg').value,
+      run_gno_test: document.getElementById('verifyGnoTest').checked,
+      files: {'contract.gno': document.getElementById('verifySrc').value}
+    })
+  });
+  document.getElementById('verifyOut').textContent = JSON.stringify(await res.json(), null, 2);
+}
+async function auditDraft() {
+  const res = await fetch('/api/v1/audit?format=md', {
+    method: 'POST',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({
+      pkg_path: document.getElementById('verifyPkg').value,
+      files: {'contract.gno': document.getElementById('verifySrc').value}
+    })
+  });
+  document.getElementById('verifyOut').textContent = await res.text();
+}
+async function testgenDraft() {
+  const res = await fetch('/api/v1/testgen?format=md', {
+    method: 'POST',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({
+      pkg_path: document.getElementById('verifyPkg').value,
+      files: {'contract.gno': document.getElementById('verifySrc').value}
+    })
+  });
+  document.getElementById('verifyOut').textContent = await res.text();
+}
+loadStats();
+runSearch();
+</script>
+</body>
+</html>
